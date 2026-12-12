@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>2K 赛事经理 · 加载提速实验室报告</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1d2430;--dim:#667085;--line:#e4e7ec;--good:#087443;--bad:#b42318;--warn:#8a5a00;--brand:#552583}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+.wrap{max-width:980px;margin:0 auto;padding:28px 18px 48px}h1{font-size:26px;line-height:1.25;margin:0 0 6px}h2{font-size:19px;margin:30px 0 10px;padding-top:14px;border-top:1px solid var(--line)}
+p{margin:8px 0}.sub{color:var(--dim);font-size:13.5px}.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 16px;margin:12px 0;box-shadow:0 1px 2px rgba(16,24,40,.04)}
+.tag{display:inline-block;font-size:12px;font-weight:700;border-radius:999px;padding:2px 9px;margin-right:6px}.ok{background:#e7f6ee;color:var(--good)}.no{background:#fdecea;color:var(--bad)}.warn{background:#fff4d6;color:var(--warn)}
+table{width:100%;border-collapse:collapse;font-size:13.5px;margin:10px 0 4px;overflow:hidden;border-radius:10px}th,td{border-bottom:1px solid var(--line);padding:8px 7px;text-align:left;vertical-align:top}th{background:#f9fafb;font-weight:700;white-space:nowrap}tr:last-child td{border-bottom:0}
+code{background:#f2f4f7;border-radius:5px;padding:1px 5px;font-size:12.5px}.big{font-size:21px;font-weight:800}.small{font-size:12.5px;color:var(--dim)}
+.foot{color:var(--dim);font-size:12.5px;margin-top:26px}
+@media(max-width:640px){table{display:block;overflow-x:auto;white-space:nowrap}h1{font-size:22px}}
+</style></head><body><div class="wrap">
+<h1>2K 赛事经理 · 加载提速实验室报告</h1>
+<p class="sub">2026-12-12 · 独立副本测试，线上仍是 v921，没有发布任何实验版</p>
+
+<div class="card">
+<p class="big">结论先行</p>
+<p><span class="tag no">不发布</span>目前没有一个方案同时做到“明显更快 + 数据与基线完全一致”。最快的两个方案（本机快照、数据包直出）首卡能到 1.5–2.2 秒，但都出现了球员池和组合变化，不能上线。</p>
+<p><span class="tag warn">真正瓶颈</span>不是 HTML 解析，也不是组合计算（单场 8–12ms），而是数据层：15.7 秒才三场全就绪；其中包含大码云 gist 的读取和页面打开时的两次共享档回写。</p>
+</div>
+
+<h2>一、怎么测的</h2>
+<div class="card">
+<p>本地起 <code>127.0.0.1:8772</code>，Chromium 390×844，手机视口；每个方案清空 localStorage，再用同一个入口加载。测试页把版本号设成 992x，避免 App 自带的自更新把实验页替换掉。</p>
+<p>关键指标：首张卡出现时间、三场全部 <code>ready</code> 时间、三场的 <code>pool / plan / score</code>、请求数、PATCH 次数。</p>
+<p class="small">注意：这是实时数据，同一天的不同分钟也可能变化；下表的“数据不一致”是指同一次对比里与基线不同，不代表一定是代码 bug。测试过程中还发现，打开页面本身会回写共享档，这会进一步放大不同客户端之间的差异。</p>
+</div>
+
+<h2>二、方案与结果</h2>
+<div class="card">
+<table>
+<thead><tr><th>方案</th><th>首卡</th><th>三场全就绪</th><th>数据（pool / score）</th><th>判定</th></tr></thead>
+<tbody>
+<tr><td><b>A 基线 v921</b><br><span class="small">原样单文件</span></td><td>2.90s</td><td>15.70s</td><td>36/34/36<br>191.33 / 168.43 / 175.83</td><td><span class="tag ok">基线</span></td></tr>
+<tr><td><b>B 文案+去重</b><br><span class="small">分场就绪 + 复用 today.all + preconnect</span></td><td>2.98s</td><td>—</td><td>36/34/36，与 A 一致</td><td><span class="tag warn">不提速</span> today.all 只有 3 场，A 是 8 场，其他页签有风险</td></tr>
+<tr><td><b>C 本机快照</b><br><span class="small">localStorage 存完整状态，二次打开先出卡</span></td><td><b>2.20s</b></td><td>—</td><td><b>37/35/37</b><br>157.14 / 166.33 / 191.33</td><td><span class="tag no">淘汰</span> 快照锁住的是一瞬间，和基线不一致</td></tr>
+<tr><td><b>D 本地数据包</b><br><span class="small">day.json 先出完整卡，1.6s 后刷新</span></td><td>3.04s</td><td>—</td><td>36/34/36，后台刷新后与 A 一致</td><td><span class="tag warn">仅实验</span> 依赖一份“算好的状态”，混入实时刷新会污染</td></tr>
+<tr><td><b>G 码云公开数据包</b><br><span class="small">1.1MB 公共 gist，一次请求</span></td><td><b>1.47–1.71s</b></td><td>—</td><td><b>37/35/36</b><br>157.14 / 166.33 / 191.33</td><td><span class="tag no">淘汰</span> 首卡最快，但 pool 与 A 不同</td></tr>
+<tr><td><b>H 请求合并</b><br><span class="small">同一 gist GET 120 秒只发一次</span></td><td>3.26s</td><td>—</td><td>36/34/36，与 A 一致</td><td><span class="tag warn">无收益</span> 55 个请求没减少；慢的是 PATCH，不是重复 GET</td></tr>
+<tr><td><b>I 只读加载</b><br><span class="small">禁止打开时回写位置/赛程池/元数据</span></td><td>3.39s</td><td>15.71s</td><td>36/34/36，与 A 一致</td><td><span class="tag ok">数据更稳</span> PATCH 2→1，请求 54→52；速度没变</td></tr>
+</tbody></table>
+<p class="small">A 的 15.70s 是本机同条件；线上 v921 之前采样是首卡约 6.6s、三场全就绪约 18.9s。线上还多 2.1s 平台 TTFB 和 1.85MB 未压缩 HTML。</p>
+</div>
+
+<h2>三、免费平台 / 中转实测</h2>
+<div class="card">
+<ul>
+<li><b>码云公开 gist（免费只读数据包）</b>：1.1MB 返回 200，3 次采样 0.61s / 1.00s / 1.55s；gzip 开启。浏览器 CORS 可用。这是目前最可用的免费“数据中转/数据包”载体。</li>
+<li><b>码云 raw</b>：930KB，0.86–1.06s，<code>cache-control: max-age=60</code>；但浏览器直接 fetch 被 CORS 拦，不能直接用。</li>
+<li><b>corx / cors.dev 中转</b>：同一个 6.28MB 码云 gist，直连 1.49–1.55s，corx 10.7–13.5s，cors.dev 11.1–12.0s。走中转反而慢 7–9 倍。</li>
+<li><b>ESPN 走免费中转</b>：corx / cors.dev 返回 403，allorigins 12 秒超时；直连 0.97–1.07s。ESPN 不能依赖这些免费中转。</li>
+<li><b>外部静态托管</b>：v921 HTML 1.75MB，gzip 后 586KB（省 66%）；线上平台当前 <code>cache-control: private, no-store</code>、不压缩。免费静态托管（GitHub/jsDelivr 等）能解下载，但解不了 15.7s 的数据层。</li>
+</ul>
+</div>
+
+<h2>四、这次真正发现的问题</h2>
+<div class="card">
+<p><b>1）页面打开会回写共享档，多个客户端会互相覆盖。</b>实测打开一次会 PATCH 两个共享 gist：<code>nba2k_posfix.json</code>（约 39KB，位置修正表）和 <code>nba2k_slate.json</code>（约 20KB，赛程池）。这两个档是全局共享的，后写的覆盖先写的；测试中共享 slate 一度变成 37/35/37，而基线是 36/34/36。</p>
+<p><b>2）慢的不是计算。</b>单场组合计算 8–12ms；三场全就绪 15.7s，时间花在码云 gist 读取/回写和分批数据回来。</p>
+<p><b>3）缓存壳/Service Worker 走不通。</b>平台把 sw.js 302 到 CDN，浏览器报 “script resource is behind a redirect”；IndexedDB 整页壳首开数据不完整，v922 已回滚。</p>
+<p><b>4）HTML 没压缩。</b>线上 1,854,386 bytes，<code>no-store</code>；gzip 后 586,424 bytes。外部托管只能解决这一段。</p>
+</div>
+
+<h2>五、建议的下一步（按风险从低到高）</h2>
+<div class="card">
+<ol>
+<li><b>先把“打开只读”做掉</b>：打开页面不再 PATCH posfix/slate；位置修正只在用户明确改位置时写，赛程池由服务端/定时任务写。这样先解决多客户端数据漂移。实验室 I 已证明不改数据口径，PATCH 能从 2 次降到 1 次。</li>
+<li><b>再做“带校验的数据包”</b>：数据包必须带 <code>ver</code>（代码版本）、<code>slateTs</code>（共享池时间）、<code>dataTs</code>；打开时先读一个很小的时间戳清单，只有三者都匹配才用包，否则直接走实时。绝不能像这次 G 一样把“算好的状态”直接塞进 S.today 再混实时刷新。</li>
+<li><b>数据包放免费只读载体</b>：码云公开 gist 已验证 1.1MB 约 0.6–1.5s，gzip 可用；但包必须由定时任务生成，不能由每个用户打开时回写。</li>
+<li><b>最后才考虑静态托管/压缩</b>：gzip 后 586KB，能省下载；但在数据层还是 15.7s 之前，单换托管不会让用户感觉“变快”。</li>
+<li><b>不建议</b>：Service Worker、IndexedDB 整页壳、免费公共 CORS 中转、把 computed snapshot 当首屏。</li>
+</ol>
+</div>
+
+<h2>六、这次测试的副作用与清理</h2>
+<div class="card">
+<p>实验室页面用的是和生产同一套码云 gist，打开时会触发上面说的回写。测试中共享 <code>nba2k_slate.json</code> 被写成 37/35/37；已用测试前抓到的 36/34/36 版本恢复，并核对通过。位置修正表没有做覆盖式恢复，避免误删其他人的位置记录。</p>
+<p>这次没有改线上 v921，没有发布实验版。线上仍是 <a href="https://4mequaz21jhfq.doubao.link/app/app_17k2cmyjp6h">v921</a>。</p>
+</div>
+
+<p class="foot">证据文件：<code>/tmp/lab_A_ready.json</code>、<code>/tmp/lab_I_ready.json</code>、<code>/tmp/lab_B3.json</code>、<code>/tmp/lab_H.json</code>、<code>/tmp/lab_snap_test.py</code> 输出、<code>/tmp/perf_v921_online.log</code>、<code>/tmp/gist_bioag_before_restore.json</code>、<code>/tmp/slate_restore_body.json</code>。本地实验页：<code>_lab/base.html / status.html / snap.html / static.html / dedupe.html / readonly.html</code>。</p>
+</div></body></html>
