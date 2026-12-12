@@ -1,0 +1,24 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>2K v923 实验室复测</title>
+<style>body{margin:0;background:#f4f1ea;color:#1d2430;font:15px/1.75 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}.wrap{max-width:960px;margin:0 auto;padding:26px 16px 50px}.kicker{font-size:12px;letter-spacing:.12em;color:#8b6b3f;font-weight:800}.h1{font-size:25px;line-height:1.35;margin:6px 0 6px}.sub{color:#667085;font-size:13px;margin:0 0 22px}.card{background:#fff;border:1px solid #ded8ca;border-radius:14px;padding:15px 17px;margin:12px 0;box-shadow:0 8px 24px rgba(45,35,15,.05)}h2{font-size:17px;margin:22px 0 8px}p{margin:7px 0}.bad{color:#b42318;font-weight:800}.ok{color:#067647;font-weight:800}.warn{color:#b54708;font-weight:800}table{width:100%;border-collapse:collapse;font-size:12.5px;margin:8px 0}th,td{border-bottom:1px solid #eee7d9;padding:7px 5px;text-align:left;vertical-align:top}th{color:#6b5b43;font-size:11.5px}.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}.tag{display:inline-block;border-radius:999px;padding:2px 8px;font-size:11px;font-weight:800}.t-red{background:#fee4e2;color:#b42318}.t-green{background:#dcfae6;color:#067647}.t-amber{background:#fef0c7;color:#b54708}.small{font-size:12px;color:#667085}.a{color:#175cd3;text-decoration:none;border-bottom:1px solid #b2ccff}</style></head><body><div class="wrap">
+<div class="kicker">2K 赛事经理 · 独立副本复测</div><div class="h1">v923：只读稳态、数据包、预载 slate 三路复测</div><p class="sub">2026-12-12 · 线上仍是 v921，没有发布任何实验版 · 同一台机器、390×844 手机视口、单次采样</p>
+
+<div class="card"><b>结论先行</b><p><span class="bad">不发布。</span> 只读稳态版把“打开就回写共享档”压到 0–1 次 PATCH，三场数据与基线一致，但<span class="warn">没有提速</span>；数据包版首卡 1.41 秒，<span class="bad">但第二、三场分数与基线不同</span>；预载 slate 版也没有把首卡拉起来。</p><p>这轮没有找到“既明显更快、数据又完全一致”的方案。真正卡速度的还是免费 CORS 中转：新浪 schedule 一次 7 秒，game_player 2.5–3.2 秒；免费替代全部不合格。</p></div>
+
+<h2>一、这轮测了什么</h2><div class="card"><table><thead><tr><th>版本</th><th>首卡</th><th>三场全就绪</th><th>pool</th><th>score</th><th>请求/PATCH</th><th>判定</th></tr></thead><tbody>
+<tr><td>A · v921 基线</td><td>2.90s</td><td>15.70s</td><td>36/34/36</td><td>191.33 / 168.43 / 175.83</td><td>54 / 2</td><td><span class="tag t-green">基线</span></td></tr>
+<tr><td>v923r · 只读稳态</td><td>8.34–16.36s</td><td>14.56–16.36s</td><td>36/34/36（第2轮35）</td><td>与基线一致</td><td>51–60 / 0–1</td><td><span class="tag t-amber">数据稳，不提速</span></td></tr>
+<tr><td>v923g · 只读数据包</td><td>1.41s</td><td>1.41s</td><td>36/34/36</td><td><span class="bad">191.33 / 157.14 / 166.33</span></td><td>13 / 0</td><td><span class="tag t-red">淘汰</span></td></tr>
+<tr><td>v923p · 预载 slate</td><td>16.63s</td><td>16.63s</td><td>36/34/36</td><td>与基线一致</td><td>56 / 0</td><td><span class="tag t-red">无首卡收益</span></td></tr>
+<tr><td>本机快照二次打开</td><td>0.47s</td><td>—</td><td><span class="bad">26/24/23，score 空</span></td><td>—</td><td>—</td><td><span class="tag t-red">数据不全，淘汰</span></td></tr>
+</tbody></table><p class="small">“首卡”指第一场出现可展开的完整推荐；“全就绪”指三场 plan 都在。实时数据会变，单次采样只做同轮对比。</p></div>
+
+<h2>二、为什么数据包会“ pool 对、分数错”</h2><div class="card"><p>v923g 的 pool 数量是 36/34/36，和基线一样，但第二、三场的 picks 和分数不一样。原因是数据包里存的是 <b>14:37 那次算好的状态</b>，不是当前这次实时算出的最终组合；pool 人数碰巧一样，球员组成和工资/伤停判断已经变了。</p><p>所以“pool 人数对”不能当数据一致性校验，必须比 picks、score、工资和伤停。只比人数会漏。</p></div>
+
+<h2>三、只读为什么没提速</h2><div class="card"><p>只读版确实把共享写请求压到 0–1 次，但首卡仍然要等实时数据。预载 slate 也没有生效到首屏：页面加载时 live 赛程先到，slate 预览的异步结果回来时被“已有数据”条件挡掉；所以首卡没有变快。</p><p>这也说明：<b>只读解决的是数据漂移，不是速度</b>。要提速，必须动数据层，不是动写入开关。</p></div>
+
+<h2>四、免费中转实测：没有能顶上的</h2><div class="card"><p>v923r 的资源计时里，最慢的是：</p><p class="mono">corx 新浪 schedule 7.0s · corx today games 4.6s · cors.dev game_player 3.2s / 2.5s / 2.5s</p><p>试过的免费替代：Gitee raw 浏览器 CORS 被拦；allorigins 15s 超时；corsproxy.io 401 要 API key；codetabs 521/超时；thingproxy 域名不存在；cors.eu.org 429；r.jina.ai 503/超时。新浪直连浏览器 CORS 直接 Failed to fetch。</p><p>唯一能直连的是 <span class="mono">today.nbatoday.cn</span>，但它带签名头时一次 7.5 秒，比 corx 的 4.6 秒还慢；不带签名头返回空数据。免费范围内没有更快的中转。</p></div>
+
+<h2>五、下一步只有三条路</h2><div class="card"><p><b>1. 换更快的代理/自建中转</b>：能真正把 7 秒压下去，但不是“完全不花钱”。</p><p><b>2. 接受快照模式</b>：首卡 1.4 秒，但必须明确“数据截止 14:37”，并且只读、不自动刷新；这不是实时数据，遇到伤停/工资变化会旧。</p><p><b>3. 继续改数据源</b>：把新浪 schedule 换 ESPN、把 player 数据换直连源；改动大，得单独做一轮，不是缓存壳能解决的。</p><p>我的建议：<b>先不动线上</b>。如果只要“打开快”，选第 2 条但必须接受截止时间；如果要“实时且快”，只能走第 1 条。第 3 条可以另开实验，不混在这次发布里。</p></div>
+
+<p class="small">上一份总报告：<a class="a" href="https://htmlpreview.github.io/?https://github.com/lipukui/2k-lab-report/blob/main/index.html">A–I 方案与免费平台实测</a> · 本页是 v923 复测，线上 v921 未动，v919/v918 回滚点保留。</p>
+</div></body></html>
